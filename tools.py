@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler
 
 TARGET = "SalePrice"
 
@@ -80,6 +80,39 @@ def numeric_preprocessor(
     y_test_arr = np.asarray(y_test, dtype=np.float32)
 
     return X_train_arr, X_val_arr, X_test_arr, y_train_arr, y_val_arr, y_test_arr, scaler
+
+
+def onehot_encode(columns, X_train, X_val, X_test):
+    """One-hot para categóricas de baja cardinalidad (sin orden natural).
+
+    El encoder se ajusta solo con train. Categorías no vistas en val/test
+    quedan como todo ceros (``handle_unknown="ignore"``) en vez de romper.
+    """
+    encoder = OneHotEncoder(handle_unknown="ignore", sparse_output=False, dtype=np.float32)
+    train_arr = encoder.fit_transform(X_train[columns])
+    val_arr = encoder.transform(X_val[columns])
+    test_arr = encoder.transform(X_test[columns])
+    return train_arr, val_arr, test_arr, encoder
+
+
+def ordinal_encode_for_embedding(column, X_train, X_val, X_test):
+    """Índice entero para una columna de alta cardinalidad que va a un Embedding.
+
+    A diferencia de meter el entero directo como feature numérica, acá el
+    índice es solo una clave para buscar un vector en la tabla de embedding:
+    no implica orden ni distancia entre categorías. Se ajusta solo con train;
+    las categorías no vistas caen en un bucket extra ("desconocido").
+    """
+    encoder = OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1)
+    train_idx = encoder.fit_transform(X_train[[column]]).astype(np.int32).ravel()
+    val_idx = encoder.transform(X_val[[column]]).astype(np.int32).ravel()
+    test_idx = encoder.transform(X_test[[column]]).astype(np.int32).ravel()
+
+    vocab_size = len(encoder.categories_[0])
+    oov_index = vocab_size  # bucket para categorías no vistas en train
+    val_idx[val_idx == -1] = oov_index
+    test_idx[test_idx == -1] = oov_index
+    return train_idx, val_idx, test_idx, encoder, vocab_size + 1
 
 
 def regression_metrics(y_true, y_pred):
